@@ -9,7 +9,8 @@ import (
 // UKIImage assembles a UKI from the kernel and initramfs in a UKI build tree.
 type UKIImage struct {
 	Base
-	tree *UKI
+	tree      *UKI
+	Initramfs *CPIO
 }
 
 func NewUKIImage(build Build, tree *UKI) *UKIImage {
@@ -50,14 +51,20 @@ func (p *UKIImage) serialize() (osbuild.Pipeline, error) {
 	// ukify's @file syntax uses a filesystem path. The tree input is mounted
 	// here by osbuild, including a cmdline supplied by a package.
 	cmdline := "@/run/osbuild/inputs/tree/etc/kernel/cmdline"
+	initrd := "input://tree/boot/initramfs.img"
+	inputs := osbuild.UkifyStageInputs{"tree": osbuild.NewTreeInput("name:" + p.tree.Name())}
+	if p.Initramfs != nil {
+		initrd = "input://initramfs/" + p.Initramfs.Filename()
+		inputs["initramfs"] = osbuild.NewFilesInput(osbuild.NewFilesInputPipelineObjectRef(p.Initramfs.Name(), p.Initramfs.Filename(), nil))
+	}
 	pipeline.AddStage(osbuild.NewUkifyStage(&osbuild.UkifyStageOptions{
 		Filename:  ukiOutputDir + "/uki.efi",
 		Linux:     "input://tree/usr/lib/modules/" + p.tree.kernelVer + "/vmlinuz",
 		Stub:      "input://tree/usr/lib/systemd/boot/efi/linux" + stubArch + ".efi.stub",
 		OSRelease: "input://tree/usr/lib/os-release",
-		Initrd:    []string{"input://tree/boot/initramfs.img"},
+		Initrd:    []string{initrd},
 		Cmdline:   &cmdline,
 		Uname:     p.tree.kernelVer,
-	}, osbuild.UkifyStageInputs{"tree": osbuild.NewTreeInput("name:" + p.tree.Name())}))
+	}, inputs))
 	return pipeline, nil
 }

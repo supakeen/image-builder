@@ -793,9 +793,8 @@ func ostreeDeploymentCustomizations(
 	return deploymentConf, nil
 }
 
-func initramfsCustomizations(t *imageType, bp *blueprint.Blueprint, pkgSet rpmmd.PackageSet, payloadRepos []rpmmd.RepoConfig) (manifest.InitramfsTreeCustomizations, error) {
+func initramfsCustomizations(cfg *distro.ImageConfig, bp *blueprint.Blueprint, pkgSet rpmmd.PackageSet, payloadRepos []rpmmd.RepoConfig) (manifest.InitramfsTreeCustomizations, error) {
 	isc := manifest.InitramfsTreeCustomizations{}
-	cfg := t.getDefaultImageConfig()
 	customizations := bp.Customizations
 	dirs, err := blueprint.DirectoryCustomizationsToFsNodeDirectories(customizations.GetDirectories())
 	if err != nil {
@@ -861,9 +860,16 @@ func diskImage(t *imageType,
 			return nil, fmt.Errorf("uki_separate requires a kernel selection")
 		}
 		img.UKI = &image.UKIConfig{
-			PackageSet:  t.packageSets["uki"],
-			Strategy:    t.ukiStrategy,
-			CopyModules: t.ukiCopyModules,
+			PackageSet:        t.packageSets["uki"],
+			Strategy:          t.ukiStrategy,
+			CopyModules:       t.ukiCopyModules,
+			InitramfsStrategy: t.ukiInitramfsStrategy,
+		}
+		if t.ukiInitramfsStrategy == manifest.UKIInitramfsStrategyImageBuilder {
+			img.UKI.Initramfs, err = initramfsCustomizations(&t.initramfsConfig, &blueprint.Blueprint{}, packageSets["initramfs"], nil)
+			if err != nil {
+				return nil, err
+			}
 		}
 	}
 
@@ -941,7 +947,7 @@ func initramfsImage(t *imageType, bp *blueprint.Blueprint, _ distro.ImageOptions
 	img.Compression = t.compression
 
 	var err error
-	img.Customizations, err = initramfsCustomizations(t, bp, packageSets["initramfs"], payloadRepos)
+	img.Customizations, err = initramfsCustomizations(t.getDefaultImageConfig(), bp, packageSets["initramfs"], payloadRepos)
 	if err != nil {
 		return nil, err
 	}

@@ -110,6 +110,12 @@ func TestUKIStrategyValidation(t *testing.T) {
 		{"ukify", "uki_separate: true\nuki_strategy: ukify", ""},
 		{"unknown", "uki_separate: true\nuki_strategy: unknown", `unsupported UKI strategy "unknown"`},
 		{"without separate UKI", "uki_strategy: kernel-install", "uki_strategy requires uki_separate"},
+		{"dracut", "uki_separate: true\nuki_strategy: ukify\nuki_initramfs_strategy: dracut", ""},
+		{"image-builder", "uki_separate: true\nuki_strategy: ukify\nuki_initramfs_strategy: image-builder", ""},
+		{"default kernel-install initramfs", "uki_separate: true\nuki_initramfs_strategy: dracut", "uki_initramfs_strategy requires uki_strategy: ukify"},
+		{"explicit kernel-install initramfs", "uki_separate: true\nuki_strategy: kernel-install\nuki_initramfs_strategy: image-builder", "uki_initramfs_strategy requires uki_strategy: ukify"},
+		{"unknown initramfs", "uki_separate: true\nuki_strategy: ukify\nuki_initramfs_strategy: unknown", `unsupported UKI initramfs strategy "unknown"`},
+		{"unused initramfs config", "uki_separate: true\nuki_strategy: ukify\ninitramfs_config:\n  install_weak_deps: false", "initramfs_config requires uki_initramfs_strategy: image-builder"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			var def ImageTypeYAML

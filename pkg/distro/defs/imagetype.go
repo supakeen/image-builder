@@ -56,11 +56,13 @@ type imageType struct {
 	isoConfig       distro.ISOConfig
 	diskConfig      distro.DiskConfig
 
-	environment environment.EnvironmentConf
-	bootable    bool
-	ukiSeparate bool
-	ukiStrategy manifest.UKIStrategy
-	ukiInstall  string
+	environment          environment.EnvironmentConf
+	bootable             bool
+	ukiSeparate          bool
+	ukiStrategy          manifest.UKIStrategy
+	ukiInitramfsStrategy manifest.UKIInitramfsStrategy
+	initramfsConfig      distro.ImageConfig
+	ukiInstall           string
 
 	ukiCopyModules bool
 
@@ -112,6 +114,7 @@ func newImageTypeFrom(d *distribution, ar *architecture, imgYAML ImageTypeYAML) 
 		ukiCopyModules:             imgYAML.UKICopyModules,
 		ukiSeparate:                imgYAML.UKISeparate,
 		ukiStrategy:                imgYAML.UKIStrategy,
+		ukiInitramfsStrategy:       imgYAML.UKIInitramfsStrategy,
 		ukiInstall:                 imgYAML.UKIInstall,
 		bootISO:                    imgYAML.BootISO,
 		useLegacyAnacondaConfig:    imgYAML.UseLegacyAnacondaConfig,
@@ -151,6 +154,9 @@ func newImageTypeFrom(d *distribution, ar *architecture, imgYAML ImageTypeYAML) 
 		return imageType{}, err
 	}
 	it.imageConfig = *imageConfig
+	if config := imgYAML.InitramfsConfigYAML.For(d.ID(), ar.Name()); config != nil {
+		it.initramfsConfig = *config
+	}
 
 	installerConfig, err := imgYAML.InstallerConfig(d.ID(), ar.Name())
 	if err != nil {
@@ -181,6 +187,12 @@ func newImageTypeFrom(d *distribution, ar *architecture, imgYAML ImageTypeYAML) 
 	}
 	if err := imgYAML.UKIStrategy.Validate(); err != nil {
 		return imageType{}, err
+	}
+	if err := imgYAML.UKIInitramfsStrategy.Validate(imgYAML.UKIStrategy); err != nil {
+		return imageType{}, err
+	}
+	if (imgYAML.InitramfsConfigYAML.ImageConfig != nil || len(imgYAML.InitramfsConfigYAML.Conditions) > 0) && imgYAML.UKIInitramfsStrategy != manifest.UKIInitramfsStrategyImageBuilder {
+		return imageType{}, fmt.Errorf("initramfs_config requires uki_initramfs_strategy: image-builder")
 	}
 	switch imgYAML.UKIInstall {
 	case "":

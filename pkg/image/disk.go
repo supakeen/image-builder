@@ -8,6 +8,7 @@ import (
 
 	"github.com/osbuild/image-builder/internal/environment"
 	"github.com/osbuild/image-builder/pkg/artifact"
+	"github.com/osbuild/image-builder/pkg/customizations/kernelmodules"
 	"github.com/osbuild/image-builder/pkg/disk"
 	"github.com/osbuild/image-builder/pkg/manifest"
 	"github.com/osbuild/image-builder/pkg/osbuild"
@@ -46,9 +47,11 @@ type FileConfig struct {
 }
 
 type UKIConfig struct {
-	PackageSet  rpmmd.PackageSet
-	Strategy    manifest.UKIStrategy
-	CopyModules bool
+	PackageSet        rpmmd.PackageSet
+	Strategy          manifest.UKIStrategy
+	CopyModules       bool
+	InitramfsStrategy manifest.UKIInitramfsStrategy
+	Initramfs         manifest.InitramfsTreeCustomizations
 }
 
 type DiskImage struct {
@@ -95,6 +98,16 @@ func (img *DiskImage) InstantiateManifest(m *manifest.Manifest,
 	if img.UKI != nil && img.OSCustomizations.FIPS {
 		return nil, fmt.Errorf("FIPS is not supported with a separate UKI")
 	}
+	if img.UKI != nil {
+		if err := img.UKI.InitramfsStrategy.Validate(img.UKI.Strategy); err != nil {
+			return nil, err
+		}
+		if img.UKI.InitramfsStrategy == manifest.UKIInitramfsStrategyImageBuilder {
+			if err := validateInitramfs(img.UKI.Initramfs); err != nil {
+				return nil, err
+			}
+		}
+	}
 
 	buildPipeline := addBuildBootstrapPipelines(m, runner, repos, img.BuildOptions)
 	buildPipeline.Checkpoint()
@@ -102,12 +115,14 @@ func (img *DiskImage) InstantiateManifest(m *manifest.Manifest,
 	var uki *manifest.UKI
 	if img.UKI != nil {
 		uki = manifest.NewUKI(buildPipeline, repos)
+		uki.TargetPlatform = img.platform
 		uki.PackageSet = img.UKI.PackageSet
 		uki.PackageSet.InstallWeakDeps = img.OSCustomizations.InstallWeakDeps
 		uki.BaseRPMOptions = *img.OSCustomizations.BaseRPMOptions.Clone()
 		uki.KernelName = img.OSCustomizations.KernelName
 		uki.KernelVersion = img.OSCustomizations.KernelVersion
 		uki.Strategy = img.UKI.Strategy
+		uki.InitramfsStrategy = img.UKI.InitramfsStrategy
 		if img.PartitionTable != nil && !img.OSCustomizations.KernelOptionsBootloader {
 			rootUUID, options, err := img.OSCustomizations.KernelCommandLine(img.PartitionTable, img.DiskCustomizations.MountConfiguration)
 			if err != nil {
@@ -116,7 +131,18 @@ func (img *DiskImage) InstantiateManifest(m *manifest.Manifest,
 			uki.KernelCmdline = osbuild.NewKernelCmdlineStageOptions(rootUUID, strings.Join(options, " "))
 		}
 		if img.UKI.Strategy == manifest.UKIStrategyUkify {
-			manifest.NewUKIImage(buildPipeline, uki)
+			var initramfs *manifest.CPIO
+			if img.UKI.InitramfsStrategy == manifest.UKIInitramfsStrategyImageBuilder {
+				tree := manifest.NewInitramfsTree(buildPipeline, img.platform, repos)
+				tree.Customizations = img.UKI.Initramfs
+				if tree.Customizations.KernelModules == nil {
+					tree.Customizations.KernelModules = &kernelmodules.KernelModules{From: uki.Name()}
+				}
+				initramfs = manifest.NewCPIO(buildPipeline, tree, "initramfs")
+				initramfs.SetFilename("initrd.img")
+			}
+			image := manifest.NewUKIImage(buildPipeline, uki)
+			image.Initramfs = initramfs
 		}
 	}
 

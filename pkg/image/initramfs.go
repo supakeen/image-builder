@@ -31,21 +31,8 @@ func (img *Initramfs) InstantiateManifest(m *manifest.Manifest, repos []rpmmd.Re
 	default:
 		return nil, fmt.Errorf("unsupported initramfs compression %q", img.Compression)
 	}
-
-	var initFile *fsnode.File
-	for _, file := range slices.Backward(img.Customizations.Files) {
-		if file.Path() == "/init" {
-			initFile = file
-			break
-		}
-	}
-	if initFile != nil {
-		mode := initFile.Mode()
-		if mode == nil || *mode&0111 == 0 {
-			return nil, fmt.Errorf("initramfs /init must be executable")
-		}
-	} else if len(img.Customizations.PackageSet.Include) == 0 {
-		return nil, fmt.Errorf("initramfs requires /init from a package or file customization")
+	if err := validateInitramfs(img.Customizations); err != nil {
+		return nil, err
 	}
 
 	build := addBuildBootstrapPipelines(m, runner, repos, img.BuildOptions)
@@ -65,4 +52,23 @@ func (img *Initramfs) InstantiateManifest(m *manifest.Manifest, repos []rpmmd.Re
 	}
 	result.SetFilename(img.filename)
 	return result.Export(), nil
+}
+
+func validateInitramfs(customizations manifest.InitramfsTreeCustomizations) error {
+	var initFile *fsnode.File
+	for _, file := range slices.Backward(customizations.Files) {
+		if file.Path() == "/init" {
+			initFile = file
+			break
+		}
+	}
+	if initFile != nil {
+		mode := initFile.Mode()
+		if mode == nil || *mode&0111 == 0 {
+			return fmt.Errorf("initramfs /init must be executable")
+		}
+	} else if len(customizations.PackageSet.Include) == 0 {
+		return fmt.Errorf("initramfs requires /init from a package or file customization")
+	}
+	return nil
 }

@@ -117,12 +117,15 @@ func TestDiskImageUKIPipeline(t *testing.T) {
 		enabled                 bool
 		kernelOptionsBootloader bool
 		strategy                manifest.UKIStrategy
+		initramfsStrategy       manifest.UKIInitramfsStrategy
 	}{
 		{name: "disabled"},
 		{name: "enabled", enabled: true},
 		{name: "packaged cmdline", enabled: true, kernelOptionsBootloader: true},
 		{name: "ukify", enabled: true, strategy: manifest.UKIStrategyUkify},
 		{name: "ukify packaged cmdline", enabled: true, strategy: manifest.UKIStrategyUkify, kernelOptionsBootloader: true},
+		{name: "ukify image-builder initramfs", enabled: true, strategy: manifest.UKIStrategyUkify, initramfsStrategy: manifest.UKIInitramfsStrategyImageBuilder},
+		{name: "ukify image-builder packaged cmdline", enabled: true, strategy: manifest.UKIStrategyUkify, initramfsStrategy: manifest.UKIInitramfsStrategyImageBuilder, kernelOptionsBootloader: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			img := image.NewDiskImage(&platform.Data{Arch: arch.ARCH_X86_64, ImageFormat: platform.FORMAT_RAW}, "disk.raw")
@@ -141,9 +144,11 @@ func TestDiskImageUKIPipeline(t *testing.T) {
 			if tc.enabled {
 				img.OSCustomizations.Hostonly = true
 				img.UKI = &image.UKIConfig{
-					PackageSet:  rpmmd.PackageSet{Include: []string{"ukify"}, Repositories: []rpmmd.RepoConfig{{Name: "extra"}}},
-					CopyModules: true,
-					Strategy:    tc.strategy,
+					PackageSet:        rpmmd.PackageSet{Include: []string{"ukify"}, Repositories: []rpmmd.RepoConfig{{Name: "extra"}}},
+					CopyModules:       true,
+					Strategy:          tc.strategy,
+					InitramfsStrategy: tc.initramfsStrategy,
+					Initramfs:         manifest.InitramfsTreeCustomizations{PackageSet: rpmmd.PackageSet{Include: []string{"initramfs-package"}}},
 				}
 			}
 			repos := []rpmmd.RepoConfig{{Name: "global"}, {Name: "UKI only", PackageSets: []string{"uki"}}, {Name: "OS only", PackageSets: []string{"os"}}}
@@ -163,6 +168,11 @@ func TestDiskImageUKIPipeline(t *testing.T) {
 			assert.True(t, chains["uki"][0].InstallWeakDeps)
 			assert.NotContains(t, chains["os"][0].Repositories, repos[1])
 			assert.NotContains(t, chains["os"][0].Include, "kernel")
+			if tc.initramfsStrategy == manifest.UKIInitramfsStrategyImageBuilder {
+				require.Len(t, chains["initramfs-tree"], 1)
+				assert.Equal(t, []string{"initramfs-package"}, chains["initramfs-tree"][0].Include)
+				assert.Contains(t, chains["build"][0].Include, "cpio")
+			}
 
 			depsolved := mockPackageSets()
 			kernel := depsolved["os"].Transactions[0][0]
@@ -173,6 +183,7 @@ func TestDiskImageUKIPipeline(t *testing.T) {
 			pkg.RemoteLocations = []string{"https://example.com/ukify"}
 			depsolved["uki"] = depsolvednf.DepsolveResult{Transactions: depsolvednf.TransactionList{{pkg, kernel}}, Repos: depsolved["os"].Repos}
 			depsolved["os"] = depsolved["build"]
+			depsolved["initramfs-tree"] = depsolved["build"]
 			data, err := mf.Serialize(depsolved, nil, nil, nil, nil)
 			require.NoError(t, err)
 			pipeline := findPipelineFromOsbuildManifest(t, data, "uki")
@@ -181,10 +192,25 @@ func TestDiskImageUKIPipeline(t *testing.T) {
 			require.NotNil(t, ukiRPM)
 			if tc.strategy == manifest.UKIStrategyUkify {
 				assert.Equal(t, true, ukiRPM["options"].(map[string]interface{})["disable_dracut"])
-				require.NotNil(t, findStageFromOsbuildPipeline(t, pipeline, "org.osbuild.dracut"))
+				if tc.initramfsStrategy == manifest.UKIInitramfsStrategyImageBuilder {
+					assert.Nil(t, findStageFromOsbuildPipeline(t, pipeline, "org.osbuild.dracut"))
+					tree := findPipelineFromOsbuildManifest(t, data, "initramfs-tree")
+					require.NotNil(t, tree)
+					modules := findStageFromOsbuildPipeline(t, tree, "org.osbuild.kernel-modules.copy")
+					require.NotNil(t, modules)
+					assert.Equal(t, map[string]interface{}{"kernel_version": kernel.EVRA()}, modules["options"])
+					require.NotNil(t, findPipelineFromOsbuildManifest(t, data, "initramfs"))
+				} else {
+					require.NotNil(t, findStageFromOsbuildPipeline(t, pipeline, "org.osbuild.dracut"))
+				}
 				assembled := findPipelineFromOsbuildManifest(t, data, "uki-image")
 				require.NotNil(t, assembled)
 				require.NotNil(t, findStageFromOsbuildPipeline(t, assembled, "org.osbuild.ukify"))
+				if tc.initramfsStrategy == manifest.UKIInitramfsStrategyImageBuilder {
+					ukify := findStageFromOsbuildPipeline(t, assembled, "org.osbuild.ukify")
+					assert.Equal(t, []interface{}{"input://initramfs/initrd.img"}, ukify["options"].(map[string]interface{})["initrd"])
+					assert.Contains(t, ukify["inputs"], "initramfs")
+				}
 			} else {
 				assert.NotContains(t, ukiRPM["options"], "disable_dracut")
 			}

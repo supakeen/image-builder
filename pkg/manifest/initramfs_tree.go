@@ -147,11 +147,15 @@ func (p *InitramfsTree) kernelModulesStage() (*osbuild.Stage, error) {
 	if err != nil {
 		return nil, err
 	}
-	kernelSource, ok := source.(interface{ KernelVersion() string })
-	if !ok {
+	var version string
+	switch kernelSource := source.(type) {
+	case *UKI:
+		version = kernelSource.kernelVer
+	case interface{ KernelVersion() string }:
+		version = kernelSource.KernelVersion()
+	default:
 		return nil, fmt.Errorf("kernel_modules source %q does not provide a kernel tree", from)
 	}
-	version := kernelSource.KernelVersion()
 	if version == "" {
 		return nil, fmt.Errorf("kernel_modules source %q has no resolved kernel version", from)
 	}

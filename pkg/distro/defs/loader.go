@@ -524,18 +524,20 @@ type ImageTypeYAML struct {
 	PartitionTablesOverrides *partitionTablesOverrides `yaml:"partition_tables_override"`
 
 	ImageConfigYAML     imageConfig     `yaml:"image_config,omitempty"`
+	InitramfsConfigYAML imageConfig     `yaml:"initramfs_config,omitempty"`
 	InstallerConfigYAML installerConfig `yaml:"installer_config,omitempty"`
 	ISOConfigYAML       isoConfig       `yaml:"iso_config,omitempty"`
 	DiskConfigYAML      diskConfig      `yaml:"disk_config,omitempty"`
 
-	Filename    string                      `yaml:"filename"`
-	MimeType    string                      `yaml:"mime_type"`
-	Compression string                      `yaml:"compression"`
-	Environment environment.EnvironmentConf `yaml:"environment"`
-	Bootable    bool                        `yaml:"bootable"`
-	UKISeparate bool                        `yaml:"uki_separate,omitempty"`
-	UKIStrategy manifest.UKIStrategy        `yaml:"uki_strategy,omitempty"`
-	UKIInstall  string                      `yaml:"uki_install,omitempty"`
+	Filename             string                        `yaml:"filename"`
+	MimeType             string                        `yaml:"mime_type"`
+	Compression          string                        `yaml:"compression"`
+	Environment          environment.EnvironmentConf   `yaml:"environment"`
+	Bootable             bool                          `yaml:"bootable"`
+	UKISeparate          bool                          `yaml:"uki_separate,omitempty"`
+	UKIStrategy          manifest.UKIStrategy          `yaml:"uki_strategy,omitempty"`
+	UKIInitramfsStrategy manifest.UKIInitramfsStrategy `yaml:"uki_initramfs_strategy,omitempty"`
+	UKIInstall           string                        `yaml:"uki_install,omitempty"`
 
 	UKICopyModules bool `yaml:"uki_copy_modules,omitempty"`
 
@@ -1092,8 +1094,12 @@ func (imgType *ImageTypeYAML) PartitionTable(id distro.ID, archName string) (*di
 
 // ImageConfig returns the image type specific ImageConfig
 func (imgType *ImageTypeYAML) ImageConfig(id distro.ID, archName string) *distro.ImageConfig {
-	imgConfig := imgType.ImageConfigYAML.ImageConfig
-	for _, cond := range imgType.ImageConfigYAML.Conditions {
+	return imgType.ImageConfigYAML.For(id, archName)
+}
+
+func (config imageConfig) For(id distro.ID, archName string) *distro.ImageConfig {
+	imgConfig := config.ImageConfig
+	for _, cond := range config.Conditions {
 		if cond.When.Eval(id, archName) {
 			imgConfig = cond.ShallowMerge.InheritFrom(imgConfig)
 
