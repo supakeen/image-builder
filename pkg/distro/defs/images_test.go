@@ -107,7 +107,8 @@ func TestUKIStrategyValidation(t *testing.T) {
 	}{
 		{"default", "uki_separate: true", ""},
 		{"explicit", "uki_separate: true\nuki_strategy: kernel-install", ""},
-		{"unknown", "uki_separate: true\nuki_strategy: ukify", `unsupported UKI strategy "ukify"`},
+		{"ukify", "uki_separate: true\nuki_strategy: ukify", ""},
+		{"unknown", "uki_separate: true\nuki_strategy: unknown", `unsupported UKI strategy "unknown"`},
 		{"without separate UKI", "uki_strategy: kernel-install", "uki_strategy requires uki_separate"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

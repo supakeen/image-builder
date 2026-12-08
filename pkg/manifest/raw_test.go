@@ -50,6 +50,17 @@ func TestRawImageType2UKIInstall(t *testing.T) {
 		{From: "input://uki/boot/EFI/Linux", To: "mount://boot-efi/EFI/"},
 	}, install.Options.(*osbuild.CopyStageOptions).Paths)
 
+	NewUKIImage(target.BuildPipeline(), target.UKISource)
+	pipeline, err = raw.serialize()
+	require.NoError(t, err)
+	var assembledInput bool
+	for _, stage := range pipeline.Stages {
+		if assert.ObjectsAreEqual(osbuild.NewPipelineTreeInputs("uki", "uki-image"), stage.Inputs) {
+			assembledInput = true
+		}
+	}
+	assert.True(t, assembledInput, "install the assembled UKI from uki-image")
+
 	raw.DiskCustomizations.UKIInstall = ""
 	pipeline, err = raw.serialize()
 	require.NoError(t, err)

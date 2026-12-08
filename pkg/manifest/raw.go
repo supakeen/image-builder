@@ -169,7 +169,11 @@ func (p *RawImage) ukiInstallStages(devices map[string]osbuild.Device, mounts []
 	mkdirStage.Devices = devices
 	mkdirStage.Mounts = mounts
 
-	inputs := osbuild.NewPipelineTreeInputs("uki", uki.Name())
+	ukiName := uki.Name()
+	if uki.imagePipeline != nil {
+		ukiName = uki.imagePipeline.Name()
+	}
+	inputs := osbuild.NewPipelineTreeInputs("uki", ukiName)
 	copyStage := osbuild.NewCopyStage(&osbuild.CopyStageOptions{Paths: []osbuild.CopyStagePath{
 		{From: "input://uki" + ukiOutputDir, To: efiDir},
 	}}, inputs, devices, mounts)

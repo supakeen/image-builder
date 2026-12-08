@@ -134,3 +134,70 @@ func TestUKIMissingResolvedKernel(t *testing.T) {
 	err := uki.serializeStart(Inputs{Depsolved: depsolvednf.DepsolveResult{Transactions: depsolvednf.TransactionList{{{Name: "other"}}}}})
 	require.ErrorContains(t, err, `package "custom-kernel" not found`)
 }
+
+func TestUKIUkify(t *testing.T) {
+	for _, tc := range []struct {
+		arch string
+		stub string
+	}{
+		{"x86_64", "linuxx64.efi.stub"},
+		{"aarch64", "linuxaa64.efi.stub"},
+		{"s390x", ""},
+	} {
+		t.Run(tc.arch, func(t *testing.T) {
+			os := NewTestOS()
+			tree := NewUKI(os.BuildPipeline(), nil)
+			tree.KernelName = "kernel"
+			tree.Strategy = UKIStrategyUkify
+			tree.BaseRPMOptions.GenericEnv = map[string]string{"EXAMPLE": "preserved"}
+			tree.KernelCmdline = osbuild.NewKernelCmdlineStageOptions("root-uuid", "console=ttyS0")
+			image := NewUKIImage(os.BuildPipeline(), tree)
+			_, err := tree.getPackageSetChain(DISTRO_NULL)
+			require.NoError(t, err)
+			_, err = image.serialize()
+			require.ErrorContains(t, err, "source tree serialization not started")
+			kernel := rpmmd.Package{
+				Name: "kernel", Version: "7.3", Release: "1.fc46", Arch: tc.arch,
+				Repo:     &rpmmd.RepoConfig{Id: "repo"},
+				Checksum: rpmmd.Checksum{Type: "sha256", Value: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"},
+			}
+			require.NoError(t, tree.serializeStart(Inputs{Depsolved: depsolvednf.DepsolveResult{
+				Transactions: depsolvednf.TransactionList{{kernel}},
+			}}))
+			t.Cleanup(tree.serializeEnd)
+			prepared, err := tree.serialize()
+			require.NoError(t, err)
+			require.Len(t, prepared.Stages, 4)
+			options := prepared.Stages[0].Options.(*osbuild.RPMStageOptions)
+			assert.True(t, options.DisableDracut)
+			assert.Nil(t, options.KernelInstallEnv)
+			assert.Equal(t, map[string]string{"EXAMPLE": "preserved", "KERNEL_INSTALL_PLUGINS": "/usr/bin/true"}, options.GenericEnv)
+			assert.Equal(t, map[string]string{"EXAMPLE": "preserved"}, tree.BaseRPMOptions.GenericEnv)
+			assert.Equal(t, osbuild.NewKernelCmdlineStage(tree.KernelCmdline), prepared.Stages[1])
+			dracut := prepared.Stages[3].Options.(*osbuild.DracutStageOptions)
+			assert.Equal(t, []string{kernel.EVRA()}, dracut.Kernel)
+			assert.Equal(t, []string{"--no-uefi", "/boot/initramfs.img"}, dracut.Extra)
+			assert.True(t, dracut.EarlyMicrocode)
+			assert.Empty(t, tree.getInline())
+			assembled, err := image.serialize()
+			if tc.stub == "" {
+				require.ErrorContains(t, err, "unsupported kernel architecture")
+				return
+			}
+			require.NoError(t, err)
+			require.Len(t, assembled.Stages, 2)
+			stage := assembled.Stages[1]
+			assert.Equal(t, "org.osbuild.ukify", stage.Type)
+			assert.Equal(t, osbuild.UkifyStageInputs{"tree": osbuild.NewTreeInput("name:uki")}, stage.Inputs)
+			ukify := stage.Options.(*osbuild.UkifyStageOptions)
+			assert.Equal(t, ukiOutputDir+"/uki.efi", ukify.Filename)
+			assert.Equal(t, "input://tree/usr/lib/modules/"+kernel.EVRA()+"/vmlinuz", ukify.Linux)
+			assert.Equal(t, "input://tree/usr/lib/systemd/boot/efi/"+tc.stub, ukify.Stub)
+			assert.Equal(t, []string{"input://tree/boot/initramfs.img"}, ukify.Initrd)
+			assert.Equal(t, "input://tree/usr/lib/os-release", ukify.OSRelease)
+			assert.Equal(t, kernel.EVRA(), ukify.Uname)
+			require.NotNil(t, ukify.Cmdline)
+			assert.Equal(t, "@/run/osbuild/inputs/tree/etc/kernel/cmdline", *ukify.Cmdline)
+		})
+	}
+}

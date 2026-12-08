@@ -116,10 +116,13 @@ func TestDiskImageUKIPipeline(t *testing.T) {
 		name                    string
 		enabled                 bool
 		kernelOptionsBootloader bool
+		strategy                manifest.UKIStrategy
 	}{
 		{name: "disabled"},
 		{name: "enabled", enabled: true},
 		{name: "packaged cmdline", enabled: true, kernelOptionsBootloader: true},
+		{name: "ukify", enabled: true, strategy: manifest.UKIStrategyUkify},
+		{name: "ukify packaged cmdline", enabled: true, strategy: manifest.UKIStrategyUkify, kernelOptionsBootloader: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			img := image.NewDiskImage(&platform.Data{Arch: arch.ARCH_X86_64, ImageFormat: platform.FORMAT_RAW}, "disk.raw")
@@ -140,6 +143,7 @@ func TestDiskImageUKIPipeline(t *testing.T) {
 				img.UKI = &image.UKIConfig{
 					PackageSet:  rpmmd.PackageSet{Include: []string{"ukify"}, Repositories: []rpmmd.RepoConfig{{Name: "extra"}}},
 					CopyModules: true,
+					Strategy:    tc.strategy,
 				}
 			}
 			repos := []rpmmd.RepoConfig{{Name: "global"}, {Name: "UKI only", PackageSets: []string{"uki"}}, {Name: "OS only", PackageSets: []string{"os"}}}
@@ -175,7 +179,15 @@ func TestDiskImageUKIPipeline(t *testing.T) {
 			require.NotNil(t, pipeline)
 			ukiRPM := findStageFromOsbuildPipeline(t, pipeline, "org.osbuild.rpm")
 			require.NotNil(t, ukiRPM)
-			assert.NotContains(t, ukiRPM["options"], "disable_dracut")
+			if tc.strategy == manifest.UKIStrategyUkify {
+				assert.Equal(t, true, ukiRPM["options"].(map[string]interface{})["disable_dracut"])
+				require.NotNil(t, findStageFromOsbuildPipeline(t, pipeline, "org.osbuild.dracut"))
+				assembled := findPipelineFromOsbuildManifest(t, data, "uki-image")
+				require.NotNil(t, assembled)
+				require.NotNil(t, findStageFromOsbuildPipeline(t, assembled, "org.osbuild.ukify"))
+			} else {
+				assert.NotContains(t, ukiRPM["options"], "disable_dracut")
+			}
 			osPipeline := findPipelineFromOsbuildManifest(t, data, "os")
 			require.NotNil(t, osPipeline)
 			osRPM := findStageFromOsbuildPipeline(t, osPipeline, "org.osbuild.rpm")
@@ -204,7 +216,11 @@ func TestDiskImageUKIPipeline(t *testing.T) {
 			rpmIndex := strings.Index(string(stages), `"type":"org.osbuild.rpm"`)
 			require.NotEqual(t, -1, cmdlineIndex)
 			require.NotEqual(t, -1, rpmIndex)
-			assert.Less(t, cmdlineIndex, rpmIndex)
+			if tc.strategy == manifest.UKIStrategyUkify {
+				assert.Less(t, rpmIndex, cmdlineIndex)
+			} else {
+				assert.Less(t, cmdlineIndex, rpmIndex)
+			}
 			ukiIndex := strings.Index(string(data), `"name":"uki"`)
 			osIndex := strings.Index(string(data), `"name":"os"`)
 			require.NotEqual(t, -1, ukiIndex)

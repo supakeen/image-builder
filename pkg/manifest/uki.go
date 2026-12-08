@@ -11,11 +11,13 @@ import (
 	"github.com/osbuild/image-builder/pkg/rpmmd"
 )
 
-// UKIStrategy selects how a UKI is generated in the UKI pipeline. We start
-// off with only using `kernel-install` as triggered by RPM scriptlets.
+// UKIStrategy selects how a UKI is generated from the UKI build tree.
 type UKIStrategy string
 
-const UKIStrategyKernelInstall UKIStrategy = "kernel-install"
+const (
+	UKIStrategyKernelInstall UKIStrategy = "kernel-install"
+	UKIStrategyUkify         UKIStrategy = "ukify"
+)
 
 const (
 	ukiBootRoot  = "/boot"
@@ -42,11 +44,10 @@ const (
 	ukiMachineID  = "11111111111111111111111111111111"
 )
 
-// Accept both the default strategy ("") which is to use kernel-install, and kernel-install
-// explicitly.
+// The default strategy uses kernel-install.
 func (s UKIStrategy) Validate() error {
 	switch s {
-	case "", UKIStrategyKernelInstall:
+	case "", UKIStrategyKernelInstall, UKIStrategyUkify:
 		return nil
 	default:
 		return fmt.Errorf("unsupported UKI strategy %q", s)
@@ -65,9 +66,10 @@ type UKI struct {
 	KernelCmdline  *osbuild.KernelCmdlineStageOptions
 	Strategy       UKIStrategy
 
-	repos     []rpmmd.RepoConfig
-	depsolved *depsolvednf.DepsolveResult
-	kernelVer string
+	repos         []rpmmd.RepoConfig
+	depsolved     *depsolvednf.DepsolveResult
+	kernelVer     string
+	imagePipeline *UKIImage
 }
 
 func NewUKI(build Build, repos []rpmmd.RepoConfig) *UKI {
@@ -126,6 +128,9 @@ func (p *UKI) getPackageSpecs() rpmmd.PackageList {
 }
 
 func (p *UKI) getInline() []string {
+	if p.Strategy == UKIStrategyUkify {
+		return nil
+	}
 	return []string{kernelInstallConfig, ukiEntryToken}
 }
 
@@ -170,11 +175,35 @@ func (p *UKI) serialize() (osbuild.Pipeline, error) {
 			return pipeline, err
 		}
 		stages = rpmStages
+	case UKIStrategyUkify:
+		rpmOptions := p.BaseRPMOptions.Clone()
+		rpmOptions.DisableDracut = true
+		rpmOptions.KernelInstallEnv = nil
+		if rpmOptions.GenericEnv == nil {
+			rpmOptions.GenericEnv = make(map[string]string)
+		}
+		// Replace kernel-install's plugin list so packaged configuration cannot
+		// trigger UKI generation during the RPM transaction.
+		rpmOptions.GenericEnv["KERNEL_INSTALL_PLUGINS"] = "/usr/bin/true"
+		rpmStages, err := osbuild.GenRPMStagesFromTransactions(p.depsolved.Transactions, rpmOptions)
+		if err != nil {
+			return pipeline, err
+		}
+		pipeline.AddStages(rpmStages...)
+		if p.KernelCmdline != nil {
+			pipeline.AddStage(osbuild.NewKernelCmdlineStage(p.KernelCmdline))
+		}
+		pipeline.AddStage(osbuild.NewMkdirStage(&osbuild.MkdirStageOptions{
+			Paths: []osbuild.MkdirStagePath{{Path: ukiBootRoot, Parents: true, ExistOk: true}},
+		}))
+		pipeline.AddStage(osbuild.NewDracutStage(&osbuild.DracutStageOptions{
+			Kernel:         []string{p.kernelVer},
+			EarlyMicrocode: true,
+			Reproducible:   true,
+			Extra:          []string{"--no-uefi", "/boot/initramfs.img"},
+		}))
 	default:
 		return pipeline, fmt.Errorf("unsupported UKI strategy %q", p.Strategy)
-	}
-	if err != nil {
-		return pipeline, err
 	}
 	pipeline.AddStages(stages...)
 	return pipeline, nil

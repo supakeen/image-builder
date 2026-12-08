@@ -115,6 +115,9 @@ func (img *DiskImage) InstantiateManifest(m *manifest.Manifest,
 			}
 			uki.KernelCmdline = osbuild.NewKernelCmdlineStageOptions(rootUUID, strings.Join(options, " "))
 		}
+		if img.UKI.Strategy == manifest.UKIStrategyUkify {
+			manifest.NewUKIImage(buildPipeline, uki)
+		}
 	}
 
 	osPipeline := manifest.NewOS(buildPipeline, img.platform, repos)
