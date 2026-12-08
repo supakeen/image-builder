@@ -829,7 +829,7 @@ def boot_image(search_path, build_config_path, keep_booted=False):
         return
 
     print(f"Testing image at {image_path}")
-    if image_type == "test-generic-uki":
+    if image_type in ("test-generic-uki", "test-generic-ukify"):
         boot_qemu(arch, image_path, build_config_path, keep_booted=keep_booted, uki=True)
     elif image_type in ("qcow2", "generic-qcow2", "cloud-qcow2", "raw", "vmdk"):
         # Not all qcow2 types can be boot-tested, for example `server-qcow2` uses

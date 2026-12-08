@@ -20,6 +20,7 @@
           "server-qcow2": "aws/fedora-44-x86_64-kvm",
           "generic-qcow2": "aws/fedora-44-x86_64-kvm",
           "test-generic-uki": "aws/fedora-44-x86_64-kvm",
+          "test-generic-ukify": "aws/fedora-44-x86_64-kvm",
           "cloud-qcow2": "aws/fedora-44-x86_64-kvm",
           "image-installer": "aws/fedora-44-x86_64-kvm",
           "initramfs": "aws/fedora-44-x86_64-kvm",

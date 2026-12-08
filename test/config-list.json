@@ -270,6 +270,7 @@
         "generic-ova",
         "generic-qcow2",
         "test-generic-uki",
+        "test-generic-ukify",
         "generic-vhd",
         "generic-vmdk",
         "generic-vagrant-libvirt",

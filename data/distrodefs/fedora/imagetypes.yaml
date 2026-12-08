@@ -1320,7 +1320,7 @@ image_types:
     blueprint:
       supported_options: *supported_options_disk
 
-  "test-generic-uki":
+  "test-generic-uki": &generic_uki
     <<: *generic_qcow2
     name_aliases: []
     uki_separate: true
@@ -1343,7 +1343,7 @@ image_types:
             size: "512 MiB"
           - *default_partition_table_part_root
     package_sets:
-      os:
+      os: &generic_uki_os
         - include:
             - "chrony"
             - "cloud-utils-growpart"
@@ -1376,6 +1376,35 @@ image_types:
           when:
             version_less_than: "45"
           override: []
+
+  "test-generic-ukify":
+    <<: *generic_uki
+    uki_strategy: "ukify"
+    uki_initramfs_strategy: "image-builder"
+    package_sets:
+      os: *generic_uki_os
+      uki:
+        - include:
+            - "fedora-release"
+            - "systemd-boot-unsigned-x64"
+      initramfs:
+        - include:
+            - "bash"
+            - "kmod"
+            - "util-linux-core"
+            - "systemd"
+            - "systemd-udev"
+    initramfs_config:
+      exclude_docs: true
+      install_langs: ["C.UTF-8"]
+      install_weak_deps: false
+      files:
+        - path: "/etc/initrd-release"
+          data: |
+            ID=fedora
+      symlinks:
+        - path: "/init"
+          target: "usr/lib/systemd/systemd"
 
   "generic-ami":
     <<: *generic_qcow2

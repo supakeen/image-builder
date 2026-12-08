@@ -95,8 +95,9 @@ def test_boot_initramfs(tmp_path, output, exit_code, expected_error):
 
 
 @pytest.mark.parametrize("booted_uki", (True, False))
-def test_boot_generic_uki(tmp_path, booted_uki):
-    build_info = {"distro": "fedora-45", "arch": "x86_64", "image-type": "test-generic-uki"}
+@pytest.mark.parametrize("image_type", ("test-generic-uki", "test-generic-ukify"))
+def test_boot_generic_uki(tmp_path, booted_uki, image_type):
+    build_info = {"distro": "fedora-45", "arch": "x86_64", "image-type": image_type}
     testlib.build.write_build_info(tmp_path, build_info)
     (tmp_path / "manifest.json").write_text("{}", encoding="utf-8")
     image = tmp_path / f"{tmp_path.name}.qcow2"
